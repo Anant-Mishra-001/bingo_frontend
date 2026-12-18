@@ -149,6 +149,15 @@ export const Lobby: React.FC<LobbyProps> = ({
             )}
           </div>
         </form>
+        <details className="border-t border-slate-800 px-6 py-4 text-sm text-slate-300">
+          <summary className="cursor-pointer font-semibold text-indigo-300">Show Rules</summary>
+          <ol className="mt-3 list-decimal space-y-2 pl-5">
+            <li>Arrange the numbers 1–25 on a 5×5 board. The match starts when both players submit their boards.</li>
+            <li>On your turn, call a number from your board. It marks your square, and your opponent has 30 seconds to mark the same number before it becomes unavailable to them. They call the next number.</li>
+            <li>You have 30 seconds to call a number. If time runs out, the game picks an available number for you.</li>
+            <li>Complete five lines to win. Full rows, columns, and either diagonal count as lines.</li>
+          </ol>
+        </details>
       </Card>
     </div>
   );

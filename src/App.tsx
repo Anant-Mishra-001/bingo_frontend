@@ -1,65 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useSocket, useBingo } from './hooks';
 import Lobby from './pages/Lobby';
 import BoardSetup from './pages/BoardSetup';
 import GamePlay from './pages/GamePlay';
+import RoomStatus from './components/Game/RoomStatus';
 import { Card, Button } from './components';
 
 export const App: React.FC = () => {
   const socket = useSocket();
   const bingo = useBingo(socket);
 
-  const [myBoard, setMyBoard] = useState<number[][] | null>(null);
-  // Monitor connection status
-  const [isConnected, setIsConnected] = useState(false);
-
-  useEffect(() => {
-    if (!socket) return;
-
-    const onConnect = () => setIsConnected(true);
-    const onDisconnect = () => setIsConnected(false);
-
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
-
-    setIsConnected(socket.connected);
-
-    return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
-    };
-  }, [socket]);
-
-  // Determine current player state & active page
-  const myPlayerId = socket?.id || '';
+  const { myPlayerId } = bingo;
   const myPlayerState = bingo.gameState?.players.find(
     (p: any) => p.id === myPlayerId
   );
-
-  // Auto-restore myBoard if it is found in the server game state after reconnecting
-  useEffect(() => {
-    if (myPlayerState?.board && !myBoard) {
-      setMyBoard(myPlayerState.board);
-    }
-  }, [myPlayerState, myBoard]);
-
-  // Reconnect automatically if room credentials exist in localStorage
-  useEffect(() => {
-    if (isConnected && !bingo.roomCode) {
-      const savedRoom = localStorage.getItem('savedRoomCode');
-      const savedUser = localStorage.getItem('savedUsername');
-      if (savedRoom && savedUser) {
-        bingo.reconnectGame(savedRoom, savedUser);
-      }
-    }
-  }, [isConnected, bingo.roomCode]);
-
-  // If game is in SETUP phase and we haven't submitted the board, reset client-side board cache
-  useEffect(() => {
-    if (bingo.gameState?.status === 'SETUP' && !myPlayerState?.boardSubmitted) {
-      setMyBoard(null);
-    }
-  }, [bingo.gameState?.status, myPlayerState?.boardSubmitted]);
+  const myBoard = myPlayerState?.board;
 
   const handleCreateRoom = (name: string) => {
     bingo.createRoom(name);
@@ -71,21 +26,7 @@ export const App: React.FC = () => {
 
   const handleBoardSubmit = (board: number[][]) => {
     if (!bingo.roomCode) return;
-    setMyBoard(board);
     bingo.submitBoard(bingo.roomCode, board);
-  };
-
-  const handleLeaveRoom = () => {
-    if (socket) {
-      socket.emit('LEAVE_ROOM', { roomCode: bingo.roomCode });
-    }
-    localStorage.removeItem('savedRoomCode');
-    localStorage.removeItem('savedUsername');
-    bingo.setRoomCode(null);
-    bingo.setGameState(null);
-    bingo.setError(null);
-    bingo.setChatLog([]);
-    setMyBoard(null);
   };
 
   const handleSelectNumber = (num: number) => {
@@ -95,14 +36,14 @@ export const App: React.FC = () => {
 
   // Render correct view based on Game Status
   const renderContent = () => {
-    if (!isConnected) {
+    if (bingo.connection !== 'ready') {
       return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-4">
           <Card className="max-w-md p-8 border-indigo-500/20 bg-slate-900/40">
             <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-indigo-500 mx-auto mb-6"></div>
-            <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">Connecting to Server</h3>
+            <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">{bingo.connection === 'restoring' ? 'Restoring Match' : 'Connecting to Server'}</h3>
             <p className="text-sm text-[var(--text-secondary)]">
-              Establishing a secure connection to the Multiplayer Bingo matchmaker server...
+              {bingo.connection === 'restoring' ? 'Waiting for the current match state…' : 'Waiting for the game server…'}
             </p>
           </Card>
         </div>
@@ -119,6 +60,15 @@ export const App: React.FC = () => {
       );
     }
 
+    const roomStatus = (
+      <RoomStatus
+        roomCode={bingo.roomCode}
+        players={bingo.gameState?.players ?? []}
+        myPlayerId={myPlayerId}
+        disconnectedUsername={bingo.gameState?.disconnectedUsername}
+      />
+    );
+
     // If game has not started, or players are still setting up
     if (bingo.gameState?.status === 'SETUP' || !myPlayerState?.boardSubmitted) {
       // Check if user already submitted the board but opponent is still setting up
@@ -126,17 +76,14 @@ export const App: React.FC = () => {
         return (
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-4">
             <Card className="max-w-md p-8 border-indigo-500/20 bg-slate-900/40">
-              <div className="text-4xl mb-4">⌛</div>
-              <h3 className="text-xl font-bold text-[var(--text-primary)] mb-1">
-                Waiting for Opponent
+              <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">
+                Your Board Is Ready
               </h3>
-              <p className="text-xs font-mono font-bold text-indigo-400 mb-4 bg-slate-950/40 px-3 py-1.5 rounded-xl border border-slate-800/60 inline-block">
-                Room Code: {bingo.roomCode}
+              <p className="text-sm text-[var(--text-secondary)] mb-4">
+                The game starts when both players are ready.
               </p>
-              <p className="text-sm text-[var(--text-secondary)] mb-6">
-                Your board is submitted. Waiting for other players to complete their setup.
-              </p>
-              <Button onClick={handleLeaveRoom} variant="outline" className="w-full">
+              {roomStatus}
+              <Button onClick={bingo.leaveRoom} variant="outline" className="w-full mt-4">
                 Leave Room
               </Button>
             </Card>
@@ -146,9 +93,9 @@ export const App: React.FC = () => {
 
       return (
         <BoardSetup
-          roomCode={bingo.roomCode}
+          roomStatus={roomStatus}
           onSubmit={handleBoardSubmit}
-          onLeave={handleLeaveRoom}
+          onLeave={bingo.leaveRoom}
         />
       );
     }
@@ -161,7 +108,7 @@ export const App: React.FC = () => {
           myPlayerId={myPlayerId}
           myBoard={myBoard}
           onSelectNumber={handleSelectNumber}
-          onLeaveRoom={handleLeaveRoom}
+          onLeaveRoom={bingo.leaveRoom}
           onRequestPlayAgain={() => bingo.roomCode && bingo.requestPlayAgain(bingo.roomCode)}
           chatLog={bingo.chatLog}
           onSendChat={(msg) => bingo.roomCode && bingo.sendChat(bingo.roomCode, msg)}
@@ -177,7 +124,7 @@ export const App: React.FC = () => {
           <p className="text-sm text-[var(--text-secondary)] mb-6">
             An unexpected error occurred while loading your game board.
           </p>
-          <Button onClick={handleLeaveRoom} variant="primary" className="w-full">
+          <Button onClick={bingo.leaveRoom} variant="primary" className="w-full">
             Return to Lobby
           </Button>
         </Card>

@@ -4,20 +4,19 @@ import Button from '../components/Common/Button';
 import Cell from '../components/Game/Cell';
 
 interface BoardSetupProps {
-  roomCode: string;
+  roomStatus: React.ReactNode;
   onSubmit: (board: number[][]) => void;
   onLeave: () => void;
 }
 
 export const BoardSetup: React.FC<BoardSetupProps> = ({
-  roomCode,
+  roomStatus,
   onSubmit,
   onLeave,
 }) => {
   // Init flat 25 array
   const [flatBoard, setFlatBoard] = useState<(number | '')[]>(Array(25).fill(''));
   const [selectedCellIndex, setSelectedCellIndex] = useState<number | null>(0);
-  const [copied, setCopied] = useState(false);
   const [timeLeft, setTimeLeft] = useState(120);
 
   const flatBoardRef = React.useRef(flatBoard);
@@ -57,14 +56,6 @@ export const BoardSetup: React.FC<BoardSetupProps> = ({
 
     return () => clearInterval(interval);
   }, [onSubmit]);
-
-  const handleShareLink = () => {
-    const inviteLink = `${window.location.origin}/?${roomCode}`;
-    navigator.clipboard.writeText(inviteLink).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
 
   // Find remaining numbers that haven't been placed yet
   const placedNumbers = new Set(flatBoard.filter((n): n is number => typeof n === 'number'));
@@ -141,21 +132,6 @@ export const BoardSetup: React.FC<BoardSetupProps> = ({
               Time: {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
             </span>
           </h2>
-          <div className="flex items-center gap-3 mt-1 flex-wrap">
-            <p className="text-sm text-[var(--text-secondary)]">
-              Room Code: <span className="font-mono font-bold text-[var(--primary)]">{roomCode}</span>
-            </p>
-            <button
-              onClick={handleShareLink}
-              className={`text-xs px-2.5 py-1 rounded-lg border transition-all duration-200 flex items-center gap-1.5 ${
-                copied
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 font-semibold'
-                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700/50 text-indigo-400 hover:text-indigo-300'
-              }`}
-            >
-              <span>{copied ? '✓ Link Copied' : '🔗 Share Invite Link'}</span>
-            </button>
-          </div>
         </div>
         <button
           onClick={onLeave}
@@ -178,6 +154,8 @@ export const BoardSetup: React.FC<BoardSetupProps> = ({
           Leave Room
         </button>
       </div>
+
+      <div className="w-full max-w-2xl">{roomStatus}</div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 w-full max-w-4xl items-start">
         {/* 5x5 grid panel */}

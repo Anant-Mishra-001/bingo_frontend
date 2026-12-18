@@ -2,7 +2,6 @@ import React from 'react';
 import Card from '../components/Common/Card';
 import Button from '../components/Common/Button';
 import Board from '../components/Game/Board';
-import TurnIndicator from '../components/Game/TurnIndicator';
 import ScoreBoard from '../components/Game/ScoreBoard';
 
 interface GameState {
@@ -15,6 +14,7 @@ interface GameState {
     board?: number[][];
     disabledNumbers?: number[];
     markedNumbers?: number[];
+    completedPatterns?: string[];
   }[];
   markedNumbers: number[];
   activePlayerIndex: number;
@@ -152,9 +152,29 @@ export const GamePlay: React.FC<GamePlayProps> = ({
 
   // Phase & Turn logic
   const pendingSelection = gameState.pendingSelection;
+  const isPaused = Boolean(gameState.disconnectedUsername);
   const isPending = !!pendingSelection;
-  const isMyTurnToSelect = !isPending && (activePlayer?.id === myPlayerId);
-  const isMyTurnToRespond = isPending && (pendingSelection.selectorPlayerId !== myPlayerId);
+  const isMyTurnToSelect = !isPaused && !isPending && (activePlayer?.id === myPlayerId);
+  const isMyTurnToRespond = !isPaused && isPending && (pendingSelection.selectorPlayerId !== myPlayerId);
+
+  const opponentName = gameState.players.find(player => player.id !== myPlayerId)?.username ?? 'Your opponent';
+  let turnPrompt = {
+    title: `Waiting for ${opponentName} to call a number`,
+    detail: 'When a number is called, find it on your board.',
+  };
+  if (isPaused) {
+    turnPrompt = { title: 'Game paused', detail: `Waiting for ${gameState.disconnectedUsername} to reconnect.` };
+  } else if (pendingSelection) {
+    const { number } = pendingSelection;
+    turnPrompt = isMyTurnToRespond
+      ? { title: `Mark ${number}`, detail: 'Select the highlighted square before time runs out. A missed square becomes unavailable.' }
+      : { title: `Waiting for ${opponentName} to mark ${number}`, detail: 'They call the next number.' };
+  } else if (isMyTurnToSelect) {
+    turnPrompt = {
+      title: 'Call a number',
+      detail: 'Select an available square on your board. If time runs out, the game picks for you.',
+    };
+  }
 
   const myLinesCompleted = myPlayerState?.linesCompleted || 0;
 
@@ -234,6 +254,7 @@ export const GamePlay: React.FC<GamePlayProps> = ({
               <Board
                 grid={myPlayer.board || myBoard}
                 markedNumbers={new Set(myPlayer.markedNumbers || [])}
+                completedPatterns={myPlayer.completedPatterns}
                 disabledNumbers={new Set(myPlayer.disabledNumbers || [])}
                 disabled={true}
                 letters={['B', 'I', 'N', 'G', 'O']}
@@ -256,6 +277,7 @@ export const GamePlay: React.FC<GamePlayProps> = ({
               <Board
                 grid={opponentPlayer.board || []}
                 markedNumbers={new Set(opponentPlayer.markedNumbers || [])}
+                completedPatterns={opponentPlayer.completedPatterns}
                 disabledNumbers={new Set(opponentPlayer.disabledNumbers || [])}
                 disabled={true}
                 letters={['B', 'I', 'N', 'G', 'O']}
@@ -304,13 +326,8 @@ export const GamePlay: React.FC<GamePlayProps> = ({
           </p>
         </div>
         
-        {gameState.status === 'PLAYING' && (
+        {gameState.status === 'PLAYING' && !isPaused && (
           <div className="flex flex-wrap items-center gap-4">
-            <TurnIndicator 
-              isMyTurn={isMyTurnToSelect || isMyTurnToRespond} 
-              activePlayerName={isMyTurnToSelect || isMyTurnToRespond ? 'You' : activePlayer?.username || ''} 
-            />
-            
             {/* 30s Circular SVG Clock Timer */}
             <div className="relative flex items-center justify-center w-12 h-12 select-none">
               <svg className="w-full h-full transform -rotate-90">
@@ -375,61 +392,17 @@ export const GamePlay: React.FC<GamePlayProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 w-full items-start">
         {/* Game board & status card */}
         <div className="lg:col-span-8 flex flex-col gap-4 w-full">
-          {/* Consistent Status Card to prevent layout shifting */}
-          <div className="flex flex-col items-center justify-center bg-slate-900/50 border border-slate-800 rounded-3xl p-6 w-full text-center relative overflow-hidden shadow-xl shadow-slate-950/50 min-h-[180px] h-[180px] select-none">
-            {isPending && pendingSelection ? (
-              isMyTurnToRespond ? (
-                <>
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-pink-500 to-rose-500" />
-                  <p className="text-xs uppercase tracking-widest text-pink-400 font-bold mb-2">Opponent Selected</p>
-                  <div className="w-16 h-16 rounded-full bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center text-white text-2xl font-extrabold shadow-lg shadow-pink-500/30 animate-bounce">
-                    {pendingSelection.number}
-                  </div>
-                  <p className="text-xs md:text-sm text-[var(--text-secondary)] mt-3 font-semibold">
-                    Select <span className="text-white font-extrabold">{pendingSelection.number}</span> on your board to mark it!
-                  </p>
-                </>
-              ) : (
-                <>
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-slate-700 to-slate-800" />
-                  <p className="text-xs uppercase tracking-widest text-slate-400 font-bold mb-2">You Selected</p>
-                  <div className="w-16 h-16 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 text-2xl font-extrabold">
-                    {pendingSelection.number}
-                  </div>
-                  <div className="flex items-center gap-2 mt-3 text-xs md:text-sm text-[var(--text-secondary)] justify-center">
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-500" />
-                    <span>Waiting for opponent to mark <span className="text-indigo-400 font-bold">{pendingSelection.number}</span>...</span>
-                  </div>
-                </>
-              )
-            ) : isMyTurnToSelect ? (
-              <>
-                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-indigo-500 to-purple-500" />
-                <p className="text-xs uppercase tracking-widest text-indigo-400 font-bold mb-2">Your Turn</p>
-                <div className="w-16 h-16 rounded-full bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-center text-indigo-400 text-2xl font-extrabold animate-pulse">
-                  ?
-                </div>
-                <p className="text-xs md:text-sm text-[var(--text-secondary)] mt-3 font-semibold">
-                  Select any unmarked number on your board to call it!
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-slate-800 to-slate-900" />
-                <p className="text-xs uppercase tracking-widest text-slate-400 font-bold mb-2">Opponent's Turn</p>
-                <div className="w-16 h-16 rounded-full bg-slate-900/60 border border-slate-800/80 flex items-center justify-center text-slate-600 text-2xl font-extrabold">
-                  ...
-                </div>
-                <p className="text-xs md:text-sm text-[var(--text-secondary)] mt-3 font-semibold">
-                  Waiting for {activePlayer?.username || 'opponent'} to choose a number...
-                </p>
-              </>
-            )}
+          <div className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-3xl border border-slate-800 bg-slate-900/50 p-6 text-center">
+            <div role="status" aria-atomic="true">
+              <h2 className="text-xl font-bold text-slate-100">{turnPrompt.title}</h2>
+              <p className="mt-2 text-sm text-slate-300">{turnPrompt.detail}</p>
+            </div>
           </div>
-          
+
           <Board
             grid={myBoard}
             markedNumbers={myMarkedSet}
+            completedPatterns={myPlayerState?.completedPatterns}
             disabledNumbers={new Set(myPlayerState?.disabledNumbers || [])}
             targetNumber={isMyTurnToRespond ? pendingSelection?.number : undefined}
             onCellClick={onSelectNumber}

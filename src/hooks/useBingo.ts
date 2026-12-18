@@ -1,8 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Socket } from 'socket.io-client';
 
+type RoomSession = { roomCode: string; playerId: string; resumeToken: string };
+const sessionKey = 'bingoRoomSession';
+
 export function useBingo(socket: Socket | null) {
-  const [roomCode, setRoomCode] = useState<string | null>(null);
+  const sessionRef = useRef<RoomSession | null>(null);
+  const [session, setSession] = useState<RoomSession | null>(null);
+  const [connection, setConnection] = useState<'connecting' | 'restoring' | 'ready'>('connecting');
   const [gameState, setGameState] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [chatLog, setChatLog] = useState<{ username: string; message: string; createdAt: Date; isEmoji: boolean }[]>([]);
@@ -14,22 +19,28 @@ export function useBingo(socket: Socket | null) {
       socket.emit('SYNC_CLOCK', { clientTime: Date.now() });
     };
 
-    socket.on('connect', syncClock);
+    const onConnect = () => {
+      syncClock();
+      const saved = sessionStorage.getItem(sessionKey);
+      if (saved) {
+        const { roomCode, resumeToken } = JSON.parse(saved) as RoomSession;
+        setConnection('restoring');
+        socket.emit('RECONNECT_GAME', { roomCode, resumeToken });
+      } else {
+        setConnection('ready');
+      }
+    };
+    const onDisconnect = () => {
+      sessionRef.current = null;
+      setConnection('connecting');
+    };
+    socket.on('connect', onConnect);
+    socket.on('disconnect', onDisconnect);
     socket.on('SYNC_CLOCK_RESPONSE', ({ clientTime, serverTime }) => {
       const rtt = Date.now() - clientTime;
       const estimatedServerTime = serverTime + rtt / 2;
       const clockOffset = estimatedServerTime - Date.now();
       localStorage.setItem('server_clock_offset', clockOffset.toString());
-    });
-
-    if (socket.connected) {
-      syncClock();
-    }
-
-    // Listeners
-    socket.on('ROOM_CREATED', ({ roomCode }) => {
-      setRoomCode(roomCode);
-      setError(null);
     });
 
     const mapBackendStateToFrontend = (backendState: any): any => {
@@ -64,6 +75,7 @@ export function useBingo(socket: Socket | null) {
           isReady: p.isReady ?? p.boardSubmitted ?? false,
           disabledNumbers,
           markedNumbers,
+          completedPatterns: p.completedPatterns ?? [],
           board: board.map((row: any) => row.map((cell: any) => typeof cell === 'object' ? cell.value : cell)) || [],
         };
       });
@@ -88,37 +100,47 @@ export function useBingo(socket: Socket | null) {
       };
     };
 
-    socket.on('GAME_UPDATED', (state) => {
-      const mapped = mapBackendStateToFrontend(state);
-      setGameState(mapped);
-      if (mapped?.roomCode && localStorage.getItem('savedUsername')) {
-        setRoomCode(mapped.roomCode);
-        localStorage.setItem('savedRoomCode', mapped.roomCode);
-      }
+    const onSession = (nextSession: RoomSession) => {
+      sessionRef.current = nextSession;
+      sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+      setSession(nextSession);
+    };
+
+    const onSnapshot = (state: any) => {
+      if (state.roomCode !== sessionRef.current?.roomCode) return;
+      setGameState(mapBackendStateToFrontend(state));
+      setConnection('ready');
       setError(null);
-    });
+    };
 
-    socket.on('ERROR', ({ message }) => {
+    const onSessionEnded = ({ message }: { message: string }) => {
+      sessionRef.current = null;
+      sessionStorage.removeItem(sessionKey);
+      setSession(null);
+      setGameState(null);
+      setChatLog([]);
+      setConnection('ready');
       setError(message);
-      if (message && (message.includes('not found') || message.includes('Room not found') || message.includes('Player not found'))) {
-        localStorage.removeItem('savedRoomCode');
-        localStorage.removeItem('savedUsername');
-      }
-    });
+    };
 
-    socket.on('GAME_OVER', ({ game }) => {
-      const mapped = mapBackendStateToFrontend(game);
-      setGameState(mapped);
-    });
+    socket.on('ROOM_SESSION', onSession);
+    socket.on('ROOM_SESSION_ENDED', onSessionEnded);
+    socket.on('GAME_UPDATED', onSnapshot);
+    socket.on('ERROR', ({ message }) => setError(message));
+    socket.on('GAME_OVER', ({ game }) => onSnapshot(game));
 
     socket.on('CHAT_RECEIVED', (chatMsg) => {
       setChatLog(prev => [...prev, chatMsg]);
     });
 
+    if (socket.connected) onConnect();
+
     return () => {
-      socket.off('connect', syncClock);
+      socket.off('connect', onConnect);
+      socket.off('disconnect', onDisconnect);
       socket.off('SYNC_CLOCK_RESPONSE');
-      socket.off('ROOM_CREATED');
+      socket.off('ROOM_SESSION', onSession);
+      socket.off('ROOM_SESSION_ENDED', onSessionEnded);
       socket.off('GAME_UPDATED');
       socket.off('ERROR');
       socket.off('GAME_OVER');
@@ -129,19 +151,22 @@ export function useBingo(socket: Socket | null) {
   // Actions
   const createRoom = (username: string) => {
     setChatLog([]);
-    localStorage.setItem('savedUsername', username);
     socket?.emit('CREATE_ROOM', { username });
   };
 
   const joinRoom = (roomCode: string, username: string) => {
     setChatLog([]);
-    localStorage.setItem('savedUsername', username);
     socket?.emit('JOIN_ROOM', { roomCode, username });
   };
 
-  const reconnectGame = (roomCode: string, username: string) => {
+  const leaveRoom = () => {
+    socket?.emit('LEAVE_ROOM', { roomCode: sessionRef.current?.roomCode });
+    sessionRef.current = null;
+    sessionStorage.removeItem(sessionKey);
+    setSession(null);
+    setGameState(null);
     setChatLog([]);
-    socket?.emit('RECONNECT_GAME', { roomCode, username });
+    setError(null);
   };
 
   const sendChat = (roomCode: string, message: string) => {
@@ -161,20 +186,18 @@ export function useBingo(socket: Socket | null) {
   };
 
   return {
-    roomCode,
-    setRoomCode,
+    roomCode: session?.roomCode,
+    myPlayerId: session?.playerId ?? '',
+    connection,
     gameState,
-    setGameState,
     error,
-    setError,
     createRoom,
     joinRoom,
-    reconnectGame,
+    leaveRoom,
     sendChat,
     submitBoard,
     selectNumber,
     requestPlayAgain,
     chatLog,
-    setChatLog,
   };
 }

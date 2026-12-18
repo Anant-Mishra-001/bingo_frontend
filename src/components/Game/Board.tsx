@@ -5,6 +5,7 @@ interface BoardProps {
   grid: number[][];
   markedNumbers?: Set<number>;
   disabledNumbers?: Set<number>;
+  completedPatterns?: string[];
   targetNumber?: number;
   onCellClick?: (value: number) => void;
   disabled?: boolean;
@@ -16,12 +17,15 @@ export const Board: React.FC<BoardProps> = ({
   grid,
   markedNumbers = new Set(),
   disabledNumbers = new Set(),
+  completedPatterns = [],
   targetNumber,
   onCellClick,
   disabled = false,
   letters,
   litLettersCount = 0,
 }) => {
+  const patterns = new Set(completedPatterns);
+
   return (
     <div className={`grid ${letters ? 'grid-cols-[2.5rem_repeat(5,1fr)] md:grid-cols-[3.5rem_repeat(5,1fr)]' : 'grid-cols-5'} gap-2 md:gap-3 p-4 bg-slate-900/60 rounded-2xl border border-[var(--border-color)] w-full`}>
       {grid.map((row, rowIndex) => (
@@ -43,12 +47,19 @@ export const Board: React.FC<BoardProps> = ({
             const isMarked = markedNumbers.has(val);
             const isDisabledCell = disabledNumbers.has(val);
             const isNotTarget = targetNumber !== undefined && val !== targetNumber;
+            const isInCompletedLine =
+              patterns.has(`ROW_${rowIndex}`) ||
+              patterns.has(`COL_${colIndex}`) ||
+              (rowIndex === colIndex && patterns.has('MAIN_DIAGONAL')) ||
+              (rowIndex + colIndex === row.length - 1 && patterns.has('SECONDARY_DIAGONAL'));
             return (
               <Cell
                 key={`${rowIndex}-${colIndex}`}
                 value={val}
                 isMarked={isMarked}
+                isInCompletedLine={isInCompletedLine}
                 isDisabled={isDisabledCell}
+                className={targetNumber === val && !disabled ? '!bg-pink-700 !text-white ring-2 ring-pink-300 ring-offset-2 ring-offset-slate-950' : ''}
                 onClick={() => onCellClick?.(val)}
                 disabled={disabled || isMarked || isDisabledCell || isNotTarget}
               />
