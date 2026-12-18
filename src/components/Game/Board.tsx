@@ -6,7 +6,6 @@ interface BoardProps {
   markedNumbers?: Set<number>;
   disabledNumbers?: Set<number>;
   completedPatterns?: string[];
-  targetNumber?: number;
   onCellClick?: (value: number) => void;
   disabled?: boolean;
   letters?: string[];
@@ -18,7 +17,6 @@ export const Board: React.FC<BoardProps> = ({
   markedNumbers = new Set(),
   disabledNumbers = new Set(),
   completedPatterns = [],
-  targetNumber,
   onCellClick,
   disabled = false,
   letters,
@@ -46,7 +44,6 @@ export const Board: React.FC<BoardProps> = ({
           {row.map((val, colIndex) => {
             const isMarked = markedNumbers.has(val);
             const isDisabledCell = disabledNumbers.has(val);
-            const isNotTarget = targetNumber !== undefined && val !== targetNumber;
             const isInCompletedLine =
               patterns.has(`ROW_${rowIndex}`) ||
               patterns.has(`COL_${colIndex}`) ||
@@ -59,9 +56,8 @@ export const Board: React.FC<BoardProps> = ({
                 isMarked={isMarked}
                 isInCompletedLine={isInCompletedLine}
                 isDisabled={isDisabledCell}
-                className={targetNumber === val && !disabled ? '!bg-pink-700 !text-white ring-2 ring-pink-300 ring-offset-2 ring-offset-slate-950' : ''}
                 onClick={() => onCellClick?.(val)}
-                disabled={disabled || isMarked || isDisabledCell || isNotTarget}
+                disabled={disabled || isMarked || isDisabledCell}
               />
             );
           })}

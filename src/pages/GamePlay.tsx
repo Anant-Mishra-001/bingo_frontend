@@ -167,7 +167,7 @@ export const GamePlay: React.FC<GamePlayProps> = ({
   } else if (pendingSelection) {
     const { number } = pendingSelection;
     turnPrompt = isMyTurnToRespond
-      ? { title: `Mark ${number}`, detail: 'Select the highlighted square before time runs out. A missed square becomes unavailable.' }
+      ? { title: `Mark ${number}`, detail: 'Find and select that number before time runs out. A missed square becomes unavailable.' }
       : { title: `Waiting for ${opponentName} to mark ${number}`, detail: 'They call the next number.' };
   } else if (isMyTurnToSelect) {
     turnPrompt = {
@@ -404,8 +404,11 @@ export const GamePlay: React.FC<GamePlayProps> = ({
             markedNumbers={myMarkedSet}
             completedPatterns={myPlayerState?.completedPatterns}
             disabledNumbers={new Set(myPlayerState?.disabledNumbers || [])}
-            targetNumber={isMyTurnToRespond ? pendingSelection?.number : undefined}
-            onCellClick={onSelectNumber}
+            onCellClick={(number) => {
+              if (isMyTurnToSelect || (isMyTurnToRespond && number === pendingSelection?.number)) {
+                onSelectNumber(number);
+              }
+            }}
             disabled={(!isMyTurnToSelect && !isMyTurnToRespond) || gameState.status !== 'PLAYING'}
             letters={['B', 'I', 'N', 'G', 'O']}
             litLettersCount={myLinesCompleted}
